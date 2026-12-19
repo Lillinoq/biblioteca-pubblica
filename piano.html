@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<!--
+  Piano di letture. Pagina pubblicata insieme alla copia pubblica
+  (https://lillinoq.github.io/biblioteca-pubblica/piano.html), ma senza dati:
+  legge e salva il file dati/piano-letture.yaml del repository privato
+  Lillinoq/biblioteca attraverso l'API di GitHub, con il token che Nicola
+  incolla una volta per dispositivo (resta solo nel browser, localStorage).
+  Struttura: posti (sul comodino + prossimi), riserva divisa per genere, letti.
+  I posti (nome e ordine) stanno nel file. Spiegazione: README.md e GUIDA.md, paragrafo 10.
+-->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Piano di letture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
+<style>
+/* VOICE: personale e quieto, il quaderno delle letture di un lettore forte
+   IDEA: un comodino con pochi posti; dietro, la riserva divisa per genere come gli scaffali di casa
+   PICTURE: i posti stessi, subito sotto il titolo: il libro sul comodino in evidenza, poi i prossimi numerati
+   COLOUR and TYPE: carta grigia, schede bianche, un colore di legatoria per posto; Literata per i titoli, Source Sans 3 per il resto
+   LAYOUT: posti affiancati e riserva sotto sugli schermi larghi; sotto i 700px un posto alla volta, linguette fisse in alto */
+:root{color-scheme:light dark;
+--bg:light-dark(#ecebe7,#131416);--lane:light-dark(#e1dfd9,#1b1d20);--card:light-dark(#fff,#24272b);
+--ink:light-dark(#1c1c1e,#ecebe7);--mut:light-dark(#66655f,#a3a29c);--line:light-dark(#d4d1ca,#3a3e43);
+--c0:light-dark(#7a2e3a,#e396a1);--c1:light-dark(#2c5a60,#8ccbd0);--c2:light-dark(#9a5412,#f0b070);
+--c3:light-dark(#3b4a8c,#a9b6f0);--c4:light-dark(#4f6b2a,#b5d48a);--c5:light-dark(#7a3a6e,#e3a6d6);--cw:light-dark(#5b5a55,#b9b8b2);
+--read:light-dark(#1f5fa8,#9cc2f0);--warn:light-dark(#a9500c,#f2ab6c);--chk:light-dark(#7d6400,#e8c85e);--err:light-dark(#a3261e,#f39b93)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+body.drag{user-select:none;-webkit-user-select:none;cursor:grabbing}
+.wrap{max-width:1400px;margin:0 auto;padding-inline:max(3vw,12px)}
+header{padding-top:20px}
+h1{font:700 clamp(28px,5vw,40px)/1.05 Literata,Georgia,serif;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mut);font-size:15px;margin:0;max-width:75ch}
+#ora{font-size:15px;margin:8px 0 0;font-weight:600}
+#stato{font-size:14px;color:var(--mut);margin:4px 0 8px;min-height:20px}
+#stato.err{color:var(--err);font-weight:600}
+#schede{display:none}
+#binari{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;align-items:start}
+.lane{--c:var(--cw);display:flex;flex-direction:column;background:var(--lane);border-radius:12px;padding:8px;border-top:5px solid var(--c)}
+.lane[data-b=R]{grid-column:1/-1;border-top-style:dashed}
+.lane[data-b=R] .num{display:none}
+.lane h2{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin:2px 4px 8px;font:700 17px/1.2 "Source Sans 3",sans-serif;color:var(--c)}
+.lane h2 small{font-size:13px;font-weight:400;color:var(--mut);white-space:nowrap}
+.troppi{font-size:14px;color:var(--warn);margin:-2px 4px 8px;font-weight:600}
+.list{flex:1;display:flex;flex-direction:column;gap:6px;min-height:52px}
+.vuoto{color:var(--mut);font-size:14px;margin:6px 4px}
+.gruppi{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:8px;align-items:start}
+.gruppo{background:light-dark(#d8d5ce,#22252a);border-radius:10px;padding:0 6px}
+.gruppo>summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;font-weight:700;cursor:pointer;list-style:none}
+.gruppo>summary::-webkit-details-marker{display:none}
+.gruppo>summary::before{content:"▸";color:var(--mut);margin-right:2px}
+.gruppo[open]>summary::before{content:"▾"}
+.gruppo>summary span{flex:1}
+.gruppo>summary small{font-weight:400;color:var(--mut)}
+.gruppo>.list{padding-bottom:6px}
+.gruppo.sopra{outline:2px dashed var(--c);outline-offset:-2px}
+#letti{margin:12px 0 0;background:var(--lane);border-radius:12px;padding:0 8px}
+#letti>summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer;color:var(--mut)}
+#letti>.list{padding-bottom:8px}
+.card{display:flex;align-items:stretch;background:var(--card);border-radius:9px;box-shadow:0 1px 0 var(--line);cursor:pointer;overflow:hidden;outline-offset:2px}
+.card:focus-visible{outline:2px solid var(--c)}
+.card.comodino{box-shadow:inset 4px 0 0 var(--c),0 1px 0 var(--line)}
+.grip{flex:none;width:30px;min-height:52px;padding:0;border:0;background:transparent;color:var(--mut);display:grid;place-items:center;touch-action:none;cursor:grab}
+.grip::before{content:"";width:10px;height:18px;background:radial-gradient(circle,currentColor 1.4px,transparent 1.8px) 0 0/5px 6px}
+.nogrip{flex:none;width:12px}
+.num{flex:none;width:26px;padding-top:9px;text-align:right;font:700 20px/1 Literata,Georgia,serif;color:var(--c)}
+.body{flex:1;padding:8px 9px 9px 7px}
+.t{font:600 15px/1.25 Literata,Georgia,serif;overflow-wrap:anywhere}
+.au{font-size:13px;line-height:1.3;color:var(--mut);margin-top:2px;overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.tag{font-size:13px;line-height:1;padding:3px 6px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.s-in-lettura{color:var(--read)}.s-letto,.s-abbandonato{color:var(--mut)}
+.c-p{color:var(--warn)}.c-k{color:var(--chk)}.d,.g{color:var(--mut);border-style:dashed}
+.card.letto{opacity:.7}
+.card.abb .t{text-decoration:line-through}
+.card.dragging{display:none}
+.ph{min-height:52px;border:2px dashed var(--c);border-radius:9px}
+.ghost{position:fixed;z-index:50;pointer-events:none;margin:0;box-shadow:0 12px 28px rgba(0,0,0,.28);transform:rotate(1.2deg)}
+.add{margin-top:8px;width:100%;min-height:44px;border:1.5px dashed var(--line);border-radius:9px;background:transparent;color:var(--c);font:600 15px "Source Sans 3",sans-serif;cursor:pointer}
+.spento .grip,.spento .add,.spento #schede,.spento #letti,.spento .piu,.spento .togli{display:none!important}
+.lane[data-b=M]{grid-column:1/-1}
+.mlist{display:flex;flex-direction:column;gap:6px}
+.manga{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) auto;gap:8px 16px;align-items:center;background:var(--card);border-radius:9px;padding:10px 12px;box-shadow:0 1px 0 var(--line)}
+.manga .t{font-size:16px}
+.barra{height:12px;border-radius:999px;background:var(--lane);overflow:hidden}
+.barra span{display:block;height:100%;min-width:3px;background:var(--c);border-radius:999px}
+.m-num{font-size:14px;margin-top:4px;font-variant-numeric:tabular-nums}
+.m-num small{color:var(--mut);font-size:13px}
+.m-az{display:flex;gap:4px;align-items:center;justify-content:flex-end}
+.togli{background:none;border:0;color:var(--mut);min-height:44px;padding:0 8px;cursor:pointer;font:400 14px "Source Sans 3",sans-serif}
+.manga.fatto .barra span{background:var(--read)}
+#collega{background:var(--card);border-radius:12px;padding:16px;margin:8px 0 24px;max-width:640px}
+#collega h2{font:700 20px/1.2 Literata,Georgia,serif;margin:0 0 8px}
+#collega ol{padding-left:22px;margin:8px 0}
+#collega li{margin:4px 0}
+#collega a,footer a{color:var(--read)}
+#collega .riga{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#collega input{flex:1 1 220px}
+#collega-err{color:var(--err);font-weight:600;min-height:20px;margin:8px 0 0}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;min-height:44px;padding:8px 10px;font:16px "Source Sans 3",sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+button{font:600 15px "Source Sans 3",sans-serif}
+.btn{min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.pri{background:var(--c0);border-color:var(--c0);color:light-dark(#fff,#1c1c1e)}
+footer{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:24px 0 40px;font-size:14px;color:var(--mut)}
+footer .btn{min-height:40px;font-size:14px}
+.ov{position:fixed;inset:0;z-index:60;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.4)}
+.ov.on{display:flex}
+.sheet{width:min(560px,100%);max-height:92vh;overflow:auto;background:var(--card);border-radius:16px 16px 0 0;padding:16px 16px 20px}
+.sheet h3{font:700 20px/1.2 Literata,Georgia,serif;margin:0 0 10px}
+.sheet label{display:block;font-size:14px;color:var(--mut);margin-top:8px}
+.sheet label>input,.sheet label>select,.sheet label>textarea{margin-top:3px}
+.sheet textarea{resize:vertical;min-height:72px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.del{color:var(--err);margin-left:auto}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--read);outline-offset:1px}
+#toast{position:fixed;left:50%;bottom:16px;z-index:70;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 14px;border-radius:12px;background:var(--ink);color:var(--bg);font-size:15px;transform:translate(-50%,140%);transition:transform .2s;max-width:calc(100% - 24px)}
+#toast.on{transform:translate(-50%,0)}
+#toast button{min-height:44px;padding:0 14px;border-radius:9px;background:transparent;color:var(--bg);border:1px solid var(--bg);cursor:pointer}
+@media(max-width:699px){
+  .manga{grid-template-columns:minmax(0,1fr) auto}.m-az{grid-column:2;grid-row:1}.m-bar{grid-column:1/-1;grid-row:2}
+  #schede{display:flex;gap:6px;position:sticky;top:0;z-index:20;background:var(--bg);padding:8px 0;margin-bottom:4px}
+  .scheda{--c:var(--cw);flex:1 1 0;min-height:48px;padding:4px 6px;border-radius:9px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font:600 14px/1.15 "Source Sans 3",sans-serif;cursor:pointer;text-align:center}
+  .scheda small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
+  .scheda.attiva{border-color:var(--c);box-shadow:inset 0 -3px 0 var(--c)}
+  .scheda.sopra{background:var(--lane);border-style:dashed;border-color:var(--c)}
+  #binari{display:block}
+  .lane:not(.attiva){display:none}
+  .lane{padding:6px}
+}
+@media(min-width:700px){#binari{grid-template-columns:repeat(var(--n,3),minmax(0,1fr))}.ov{align-items:center}.sheet{border-radius:16px}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}.ghost{transform:none}}
+</style>
+</head>
+<body class="spento">
+<header class="wrap">
+<h1>Piano di letture</h1>
+<p class="sub">Per ogni posto: un libro sul comodino e al massimo tre prossimi. Il resto aspetta nella riserva, divisa per genere: le idee nuove vanno lì, e quando i prossimi di un posto scendono sotto due si pesca dalla riserva. Trascina i libri dalla maniglia a puntini (sul telefono, sopra la linguetta del posto); toccali per modificarli. Sotto i posti ci sono i manga che stai seguendo: «+1 letto» segna il volume nel catalogo.</p>
+<p id="ora"></p>
+<p id="stato" role="status"></p>
+</header>
+
+<div class="wrap">
+<section id="collega" hidden>
+<h2>Collega GitHub</h2>
+<p>Il piano sta nel file <code>dati/piano-letture.yaml</code> del repository privato biblioteca. Per leggerlo e salvarlo, questa pagina ha bisogno di una chiave di GitHub (un token) che può toccare solo quel repository. La chiave resta salvata soltanto in questo browser.</p>
+<ol>
+<li>Apri <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> (token <em>fine-grained</em>).</li>
+<li>Token name: «Piano di letture»; Expiration: «No expiration» oppure una data lontana.</li>
+<li>Repository access: <strong>Only select repositories</strong> → <strong>biblioteca</strong>.</li>
+<li>Permissions, per il repository: <strong>Contents → Read and write</strong> (nient'altro).</li>
+<li><strong>Generate token</strong>, copia la chiave (inizia con <code>github_pat_</code>) e incollala qui.</li>
+</ol>
+<div class="riga"><input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="Chiave di GitHub"><button class="btn pri" type="button" id="b-collega">Collega</button></div>
+<p id="collega-err" role="alert"></p>
+</section>
+<nav id="schede" aria-label="Posti"></nav>
+<main id="binari"></main>
+<details id="letti" hidden><summary></summary><div class="list" data-dest="X"></div></details>
+</div>
+
+<footer class="wrap">
+<button class="btn" type="button" id="b-ricarica">Ricarica da GitHub</button>
+<a href="https://github.com/Lillinoq/biblioteca/blob/main/dati/piano-letture.yaml" target="_blank" rel="noopener">Il file su GitHub</a>
+<a href="./">Catalogo pubblico</a>
+<button class="btn" type="button" id="b-scollega">Scollega questo browser</button>
+</footer>
+
+<datalist id="generi"></datalist>
+<div class="ov" id="ov"><form class="sheet" id="ed" autocomplete="off">
+<h3 id="ed-h">Modifica libro</h3>
+<label>Titolo<input id="f-titolo"></label>
+<label>Autore<input id="f-autore"></label>
+<div class="row"><label>Serie<input id="f-serie"></label><label>Genere<input id="f-genere" list="generi"></label></div>
+<div class="row"><label>Dove<select id="f-dove"></select></label>
+<label>Stato<select id="f-stato"><option>da leggere</option><option>in lettura</option><option>letto</option><option>abbandonato</option></select></label></div>
+<div class="row"><label>Ce l'ho?<select id="f-ce"><option>sì</option><option>da procurare</option><option>da controllare</option></select></label>
+<label>Pagine<input id="f-pagine" inputmode="numeric"></label></div>
+<label>Copia<input id="f-copia"></label>
+<div class="row"><label>Inizio<input id="f-inizio" type="date"></label><label>Fine<input id="f-fine" type="date"></label></div>
+<label>Note<textarea id="f-note" rows="3"></textarea></label>
+<div class="btns"><button type="submit" class="btn pri">Salva</button><button type="button" class="btn" id="b-chiudi">Chiudi</button></div>
+<div class="btns" id="b-ex"><button type="button" class="btn" id="b-su">Sposta su</button><button type="button" class="btn" id="b-giu">Sposta giù</button><button type="button" class="btn del" id="b-del">Elimina</button></div>
+</form></div>
+<div class="ov" id="ov-m"><div class="sheet">
+<h3>Aggiungi un manga</h3>
+<label>Serie del catalogo<select id="m-sel"></select></label>
+<p class="vuoto" id="m-msg"></p>
+<div class="btns"><button type="button" class="btn pri" id="m-ok">Aggiungi</button><button type="button" class="btn" id="m-chiudi">Chiudi</button></div>
+</div></div>
+<div id="toast"><span></span><button type="button" id="b-undo">Annulla</button></div>
+
+<script>
+{
+const REPO='Lillinoq/biblioteca',PERCORSO='dati/piano-letture.yaml',RAMO='main',FORMATO=3;
+const API=`https://api.github.com/repos/${REPO}/contents/${PERCORSO}`;
+const CHIAVE='piano-letture-token',SCHEDA='piano-letture-posto';
+const INTESTAZIONE='# Piano di letture. Lo riscrive la pagina piano.html a ogni modifica (vedi\n# GUIDA.md, paragrafo 10): si può cambiare anche a mano, ma i commenti non\n# restano. In ogni posto: il libro in lettura (sul comodino) e i prossimi, in\n# ordine; riserva: tutto il resto, con il genere; letti: i libri finiti.\n';
+const GENERI=['Fantasy impegnativo','Fantasy non impegnativo','Fantasy per ragazzi','Fantascienza','Romanzi storici','Teatro','Saggi'];
+const STATI=['da leggere','in lettura','letto','abbandonato'];
+const CE=['sì','da procurare','da controllare'];
+const MESI=['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
+const CAMPI=['titolo','autore','serie','genere','copia','pagine','inizio','fine','note'];
+const MAX_PROSSIMI=3,MAX_MANGA=5;
+const FILE_OK=/^[a-z0-9][a-z0-9-]*$/;
+const apiFile=f=>`https://api.github.com/repos/${REPO}/contents/dati/fumetti/${f}.yaml`;
+const $=s=>document.querySelector(s);
+const storia=[],aperti=new Set();
+let manga=[],elencoFumetti=null,posti=[],libri=[],sha=null,token=null,drag=null,editId=null,justDragged=false,cont=0,attiva=null,timerScheda=null;
+let daSalvare=false,salvando=false,timerSalva=null,messaggi=[],bloccato=false;
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const testo=v=>v==null?'':(v instanceof Date?v.toISOString().slice(0,10):String(v)).trim();
+const nuovoId=()=>'k'+(++cont);
+const oggi=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const luoghi=()=>[...posti,{id:'R',nome:'Riserva'}];
+const nomeDove=d=>d==='X'?'Letti':(luoghi().find(x=>x.id===d)||{}).nome||'';
+const norm=(x,dove)=>{const ce=x.ce_l_ho??x.ceLho;return{id:x.id||nuovoId(),titolo:testo(x.titolo),autore:testo(x.autore),serie:testo(x.serie),genere:testo(x.genere),
+  dove:dove==='X'||luoghi().some(c=>c.id===dove)?dove:'R',stato:STATI.includes(x.stato)?x.stato:'da leggere',ceLho:CE.includes(ce)?ce:'sì',
+  copia:testo(x.copia),pagine:testo(x.pagine),inizio:testo(x.inizio),fine:testo(x.fine),note:testo(x.note)}};
+const isOpen=()=>$('#ov').classList.contains('on')||$('#ov-m').classList.contains('on');
+const stretto=()=>matchMedia('(max-width:699px)').matches;
+const setStato=(m,err)=>{const s=$('#stato');s.textContent=m;s.classList.toggle('err',!!err)};
+const giorno=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return '';const[y,m,g]=d.split('-');return (+g)+' '+MESI[+m-1]+(+y!==new Date().getFullYear()?' '+y:'')};
+const ora=()=>new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+const nome=x=>x?(x.titolo||'senza titolo'):'';
+const errore=m=>{const e=new Error(m);e.name='FormatoErr';return e};
+const finito=s=>s==='letto'||s==='abbandonato';
+
+/* il file YAML */
+function daFile(t){
+  const d=jsyaml.load(t)||{};
+  if(typeof d!=='object')throw errore('il file non contiene un piano');
+  if((+d.formato||1)>FORMATO)throw errore('il file è di una versione più nuova della pagina: ricarica la pagina');
+  if(!Array.isArray(d.posti))throw errore('nel file manca l\'elenco «posti»');
+  const np=d.posti.filter(x=>x&&typeof x==='object').map((x,i)=>({id:'P'+i,nome:testo(x.nome)||'Posto '+(i+1),libri:Array.isArray(x.libri)?x.libri:[]}));
+  posti=np.map(({id,nome})=>({id,nome}));
+  const out=[],ok=x=>x&&typeof x==='object';
+  for(const p of np)for(const x of p.libri)if(ok(x))out.push(norm(x,p.id));
+  for(const x of(Array.isArray(d.riserva)?d.riserva:[]))if(ok(x))out.push(norm(x,'R'));
+  for(const x of(Array.isArray(d.letti)?d.letti:[]))if(ok(x))out.push(norm(x,'X'));
+  usaLista((Array.isArray(d.manga)?d.manga:[]).filter(ok).map(x=>({file:testo(x.file),titolo:testo(x.titolo)})));
+  return out;
+}
+function voce(x){
+  const e={titolo:x.titolo};
+  for(const k of['autore','serie','genere'])if(x[k])e[k]=x[k];
+  e.stato=x.stato;e.ce_l_ho=x.ceLho;
+  if(x.copia)e.copia=x.copia;if(x.pagine)e.pagine=/^\d+$/.test(x.pagine)?+x.pagine:x.pagine;
+  for(const k of['inizio','fine','note'])if(x[k])e[k]=x[k];
+  return e;
+}
+function aFile(){
+  const d={formato:FORMATO,aggiornato:new Date().toISOString(),
+    posti:posti.map(p=>({nome:p.nome,libri:libri.filter(x=>x.dove===p.id).map(voce)})),
+    manga:manga.map(m=>({titolo:titoloM(m),file:m.file})),
+    riserva:libri.filter(x=>x.dove==='R').map(voce),letti:libri.filter(x=>x.dove==='X').map(voce)};
+  return INTESTAZIONE+jsyaml.dump(d,{lineWidth:-1,noRefs:true,quotingType:'"'});
+}
+const dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+const enc=s=>{let r='';for(const b of new TextEncoder().encode(s))r+=String.fromCharCode(b);return btoa(r)};
+
+/* GitHub */
+const intestazioni=()=>({'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
+async function scarica(){
+  const r=await fetch(API+'?ref='+RAMO,{headers:intestazioni(),cache:'no-store'});
+  if(!r.ok)throw{status:r.status};
+  const j=await r.json();return{sha:j.sha,testo:dec(j.content||'')};
+}
+function spiega(e){
+  const st=e&&e.status;
+  if(st===401)return 'La chiave di GitHub non è più valida (scaduta o revocata): creane una nuova.';
+  if(st===403)return 'La chiave non ha il permesso di scrivere nel repository (serve Contents: Read and write), oppure GitHub ha limitato le richieste: riprova tra un po\'.';
+  if(st===404)return 'Non trovo il file: la chiave deve vedere il repository biblioteca, e il file dati/piano-letture.yaml deve esistere.';
+  if(e&&e.name==='YAMLException')return 'Il file su GitHub ha un errore di scrittura'+(e.mark?' alla riga '+(e.mark.line+1):'')+': correggilo in VS Code e poi «Ricarica da GitHub». Finché non è a posto, qui non salvo nulla.';
+  if(e&&e.name==='FormatoErr')return 'Il file su GitHub non è come me lo aspetto: '+e.message+'. Finché non è a posto, qui non salvo nulla.';
+  if(st)return 'GitHub ha risposto con un errore ('+st+').';
+  return 'Non riesco a raggiungere GitHub: controlla la connessione.';
+}
+function mostraCollega(msg){$('#collega').hidden=false;$('#collega-err').textContent=msg||'';document.body.classList.add('spento')}
+async function carica(silenzioso){
+  if(!token){mostraCollega();render();return false}
+  try{
+    const f=await scarica();
+    if(silenzioso&&f.sha===sha)return true;
+    const n=daFile(f.testo);
+    sha=f.sha;libri=n;storia.length=0;bloccato=false;
+    $('#collega').hidden=true;document.body.classList.remove('spento');render();
+    setStato(silenzioso?'Aggiornato con le modifiche fatte altrove.':'Piano caricato da GitHub.');
+    return true;
+  }catch(e){
+    if(e&&(e.name==='YAMLException'||e.name==='FormatoErr')){bloccato=true;document.body.classList.add('spento')}
+    if(e&&e.status===401){mostraCollega(spiega(e))}
+    setStato(spiega(e),true);render();return false;
+  }
+}
+function programma(msg){
+  messaggi.push(msg);daSalvare=true;setStato('Modifiche da salvare…');
+  clearTimeout(timerSalva);timerSalva=setTimeout(()=>salva(false),2500);
+}
+async function salva(keepalive){
+  clearTimeout(timerSalva);
+  if(!daSalvare||salvando||!sha||bloccato)return;
+  salvando=true;daSalvare=false;
+  const msgs=messaggi.splice(0),contenuto=aFile();
+  const msg='Piano di letture: '+(msgs.length<=2?msgs.join('; '):msgs.length+' modifiche');
+  setStato('Salvo su GitHub…');
+  let riprova=false;
+  try{
+    const r=await fetch(API,{method:'PUT',keepalive,headers:{...intestazioni(),'Content-Type':'application/json'},
+      body:JSON.stringify({message:msg,content:enc(contenuto),sha,branch:RAMO})});
+    if(r.status===409){
+      const f=await scarica();sha=f.sha;libri=daFile(f.testo);storia.length=0;render();
+      setStato('Il piano era stato cambiato altrove (da VS Code o da Claude): ho caricato la versione nuova. Le tue ultime modifiche non sono state salvate: rifalle.',true);
+    }else if(!r.ok){throw{status:r.status}}
+    else{const j=await r.json();sha=j.content.sha;setStato('Salvato su GitHub alle '+ora()+'.')}
+  }catch(e){
+    daSalvare=true;messaggi.unshift(...msgs);setStato(spiega(e)+' Le modifiche restano qui finché non riesco a salvarle.',true);
+    if(e&&e.status===401)mostraCollega(spiega(e));else riprova=true;
+  }
+  salvando=false;
+  if(daSalvare)timerSalva=setTimeout(()=>salva(false),riprova?15000:2500);
+}
+
+/* manga: le schede delle serie stanno in dati/fumetti; qui si cambia solo la riga letti (o capitoli_letti) */
+const titoloM=m=>(m.dati&&testo(m.dati.titolo))||m.titolo||m.file;
+function intervalli(v){
+  const out=new Set();
+  for(const p of String(v??'').split(',')){const t=p.trim(),r=t.match(/^(\d+)\s*-\s*(\d+)$/);
+    if(r){for(let i=+r[1];i<=+r[2]&&i-r[1]<5000;i++)out.add(i)}else if(/^\d+$/.test(t))out.add(+t)}
+  return out;
+}
+function scriviIntervalli(set){
+  const a=[...set].sort((x,y)=>x-y),r=[];
+  for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;r.push(a[i]===a[j]?''+a[i]:a[i]+'-'+a[j]);i=j+1}
+  return r.join(', ');
+}
+function cambiaRiga(t,campo,valore){
+  const re=new RegExp('^'+campo+':[^\\n]*$','m'),m=t.match(re);if(!m)return null;
+  const c=m[0].match(/\s(#.*)$/);
+  return t.replace(re,campo+':'+(valore?' "'+valore+'"':'')+(c?'  '+c[1]:''));
+}
+function usaLista(lista){
+  const vecchi=new Map(manga.map(m=>[m.file,m]));
+  manga=lista.filter(x=>FILE_OK.test(x.file)).map(x=>vecchi.get(x.file)||{file:x.file,titolo:x.titolo,stato:'carico',msgs:[]});
+  for(const m of manga)if(m.stato==='carico'&&!m.inCarico)caricaManga(m);
+}
+async function caricaManga(m){
+  m.inCarico=true;
+  try{
+    const r=await fetch(apiFile(m.file)+'?ref='+RAMO,{headers:intestazioni(),cache:'no-store'});
+    if(r.status===404){m.stato='manca'}
+    else if(!r.ok)throw{status:r.status};
+    else{const j=await r.json(),t=dec(j.content||'');m.dati=jsyaml.load(t)||{};m.testo=t;m.sha=j.sha;m.stato='ok'}
+  }catch(e){m.stato='errore';m.errore=spiega(e)}
+  m.inCarico=false;if(!drag)render();
+}
+function vista(m){
+  const d=m.dati;if(m.stato!=='ok'||!d||typeof d!=='object')return null;
+  const or=d.origine||{},it=d.italia||{};
+  if(Object.prototype.hasOwnProperty.call(d,'capitoli_letti')){
+    const L=intervalli(d.capitoli_letti),tot=+or.capitoli||0;let next=0;
+    for(let i=1;i<=tot;i++)if(!L.has(i)){next=i;break}
+    const ul=Array.isArray(d.ultimi_capitoli)?d.ultimi_capitoli:[],v=next?ul.findIndex(c=>+c>=next):-1;
+    return{campo:'capitoli_letti',cosa:'cap.',letti:L,n:[...L].filter(i=>i<=tot).length,tot,next,unita:'capitoli usciti in Giappone',
+      sotto:next?'Prossimo: cap. '+next+(v>=0?' (vol. '+(v+1)+')':' (non ancora in volume)'):'In pari con il Giappone'};
+  }
+  const L=intervalli(d.letti),P=intervalli(d.posseduti),usciti=+it.volumi||0;
+  const a=(P.size?[...P]:Array.from({length:usciti},(_,i)=>i+1)).sort((x,y)=>x-y);
+  const next=a.find(i=>!L.has(i))||0;
+  let sotto=next?'Prossimo: n. '+next:(P.size?'In pari con quelli che hai':'In pari');
+  if(P.size&&usciti>a[a.length-1])sotto+=' · in Italia ne sono usciti '+usciti;
+  return{campo:'letti',cosa:'n.',letti:L,n:a.filter(i=>L.has(i)).length,tot:a.length,next,unita:P.size?'volumi che hai':'volumi usciti',sotto};
+}
+function rigaManga(m){
+  const v=vista(m),tit=esc(titoloM(m));
+  if(!v){
+    const msg=m.stato==='carico'?'Carico la scheda…':m.stato==='manca'?'Non è ancora nel catalogo':(m.errore||'Non riesco a leggere la scheda');
+    return `<div class="manga" data-file="${esc(m.file)}"><div class="m-tit"><div class="t">${tit}</div><div class="au">${esc(msg)}</div></div><div class="m-bar"></div><div class="m-az"><button type="button" class="togli">Togli</button></div></div>`;
+  }
+  const pc=v.tot?Math.round(100*v.n/v.tot):0;
+  return `<div class="manga${v.next?'':' fatto'}" data-file="${esc(m.file)}"><div class="m-tit"><div class="t">${tit}</div><div class="au">${esc(v.sotto)}</div></div>`+
+    `<div class="m-bar"><div class="barra" role="img" aria-label="${pc}%"><span style="width:${pc}%"></span></div><div class="m-num">${v.n} di ${v.tot} <small>${esc(v.unita)} · ${pc}%</small></div></div>`+
+    `<div class="m-az">${v.next?'<button type="button" class="btn pri piu">+1 letto</button>':''}<button type="button" class="togli">Togli</button></div></div>`;
+}
+function impostaCampo(m,campo,valore){
+  const t=cambiaRiga(m.testo,campo,valore);if(t==null)return false;
+  m.testo=t;m.dati={...m.dati,[campo]:valore};return true;
+}
+function piuUno(file){
+  const m=manga.find(x=>x.file===file),v=m&&vista(m);if(!v||!v.next||bloccato)return;
+  const prima=m.dati[v.campo]==null?'':String(m.dati[v.campo]),L=new Set(v.letti);L.add(v.next);
+  if(!impostaCampo(m,v.campo,scriviIntervalli(L))){setStato('Nella scheda di «'+titoloM(m)+'» non trovo la riga «'+v.campo+':»: aggiungila in VS Code.',true);return}
+  storia.push({tipo:'letti',file,campo:v.campo,prima});if(storia.length>40)storia.shift();
+  render();programmaManga(m,'letto il '+v.cosa+' '+v.next);toast(titoloM(m)+': letto il '+v.cosa+' '+v.next+'.');
+}
+function programmaManga(m,msg){
+  m.msgs.push(msg);m.daSalvare=true;setStato('Modifiche da salvare…');
+  clearTimeout(m.timer);m.timer=setTimeout(()=>salvaManga(m,false),2500);
+}
+async function salvaManga(m,keepalive){
+  clearTimeout(m.timer);
+  if(!m.daSalvare||m.salvando||!m.sha)return;
+  m.salvando=true;m.daSalvare=false;
+  const msgs=m.msgs.splice(0),msg=titoloM(m)+': '+(msgs.length<=2?msgs.join('; '):msgs.length+' modifiche');
+  setStato('Salvo su GitHub…');let riprova=false;
+  try{
+    const r=await fetch(apiFile(m.file),{method:'PUT',keepalive,headers:{...intestazioni(),'Content-Type':'application/json'},
+      body:JSON.stringify({message:msg,content:enc(m.testo),sha:m.sha,branch:RAMO})});
+    if(r.status===409){m.stato='carico';await caricaManga(m);setStato('La scheda di «'+titoloM(m)+'» era stata cambiata altrove: ho caricato la versione nuova. Rifai l\'ultimo segno.',true)}
+    else if(!r.ok)throw{status:r.status};
+    else{const j=await r.json();m.sha=j.content.sha;setStato('Salvato su GitHub alle '+ora()+'.')}
+  }catch(e){m.daSalvare=true;m.msgs.unshift(...msgs);setStato(spiega(e)+' Le modifiche restano qui finché non riesco a salvarle.',true);riprova=true}
+  m.salvando=false;
+  if(m.daSalvare)m.timer=setTimeout(()=>salvaManga(m,false),riprova?15000:2500);
+}
+const mangaInSospeso=()=>manga.some(m=>m.daSalvare||m.salvando);
+function cambiaLista(lista,msg){
+  if(bloccato||!sha)return;
+  storia.push({tipo:'piano',libri,ml:manga.map(m=>({file:m.file,titolo:m.titolo}))});if(storia.length>40)storia.shift();
+  usaLista(lista);render();programma(msg);toast(msg.charAt(0).toUpperCase()+msg.slice(1)+'.');
+}
+async function apriScelta(){
+  $('#ov-m').classList.add('on');const sel=$('#m-sel'),msg=$('#m-msg');sel.innerHTML='';msg.textContent='Carico l\'elenco delle serie…';
+  try{
+    if(!elencoFumetti){
+      const r=await fetch(`https://api.github.com/repos/${REPO}/contents/dati/fumetti?ref=${RAMO}`,{headers:intestazioni(),cache:'no-store'});
+      if(!r.ok)throw{status:r.status};
+      elencoFumetti=(await r.json()).map(x=>String(x.name||'')).filter(n=>n.endsWith('.yaml')).map(n=>n.slice(0,-5)).filter(f=>FILE_OK.test(f));
+    }
+    const liberi=elencoFumetti.filter(f=>!manga.some(m=>m.file===f));
+    const bello=f=>f.replace(/-/g,' ').replace(/^./,c=>c.toUpperCase());
+    sel.innerHTML=liberi.map(f=>`<option value="${esc(f)}">${esc(bello(f))}</option>`).join('');
+    msg.textContent=liberi.length?(manga.length>=MAX_MANGA?'Ne segui già '+manga.length+': forse conviene toglierne uno.':''):'Le serie del catalogo sono già tutte qui.';
+  }catch(e){msg.textContent=spiega(e)}
+}
+$('#m-ok').addEventListener('click',()=>{
+  const f=$('#m-sel').value;if(!f||!FILE_OK.test(f))return;
+  $('#ov-m').classList.remove('on');
+  cambiaLista([...manga.map(m=>({file:m.file,titolo:m.titolo})),{file:f,titolo:''}],'aggiunto il manga «'+f.replace(/-/g,' ')+'»');
+});
+$('#m-chiudi').addEventListener('click',()=>$('#ov-m').classList.remove('on'));
+$('#ov-m').addEventListener('click',e=>{if(e.target===$('#ov-m'))$('#ov-m').classList.remove('on')});
+
+/* disegno */
+const colore=b=>b==='M'?'var(--c3)':b==='R'||b==='X'?'var(--cw)':'var(--c'+(+b.slice(1)%6)+')';
+function card(x,num,conGenere){
+  const c=['card'];if(x.stato==='in lettura'&&x.dove!=='R')c.push('comodino');if(x.stato==='letto')c.push('letto');if(x.stato==='abbandonato')c.push('abb');
+  const tags=[];
+  if(x.stato!=='da leggere')tags.push(`<span class="tag s-${x.stato.replace(' ','-')}">${esc(x.stato==='in lettura'&&x.dove!=='R'?'sul comodino':x.stato)}</span>`);
+  if(x.ceLho!=='sì')tags.push(`<span class="tag ${x.ceLho==='da procurare'?'c-p':'c-k'}">${esc(x.ceLho)}</span>`);
+  if(conGenere&&x.genere)tags.push(`<span class="tag g">${esc(x.genere)}</span>`);
+  const di=giorno(x.inizio),df=giorno(x.fine);
+  if(di||df)tags.push(`<span class="tag d">${esc(di&&df?di+' – '+df:di?'dal '+di:'finito il '+df)}</span>`);
+  const maniglia=x.dove==='X'?'<span class="nogrip"></span>':`<button class="grip" type="button" aria-label="Trascina ${esc(nome(x))}"></button>`;
+  return `<div class="${c.join(' ')}" data-id="${esc(x.id)}" tabindex="0">${maniglia}<div class="num">${num}</div><div class="body"><div class="t">${esc(nome(x))}</div>${x.autore?`<div class="au">${esc(x.autore)}</div>`:''}${tags.length?`<div class="tags">${tags.join('')}</div>`:''}</div></div>`;
+}
+const prossimi=b=>libri.filter(x=>x.dove===b&&x.stato!=='in lettura').length;
+const conta=b=>{if(b==='M')return manga.length===1?'1 serie':manga.length+' serie';if(b==='R'){const n=libri.filter(x=>x.dove==='R').length;return n===1?'1 libro':n+' libri'}const n=prossimi(b);return n===1?'1 prossimo':n+' prossimi'};
+function ordineGeneri(){
+  const usati=[...new Set(libri.filter(x=>x.dove==='R').map(x=>x.genere))];
+  return[...GENERI.filter(g=>usati.includes(g)),...usati.filter(g=>g&&!GENERI.includes(g)).sort((a,b)=>a.localeCompare(b,'it')),...(usati.includes('')?['']:[])];
+}
+function render(){
+  const corsie=sha?luoghi():[];
+  if(sha)corsie.splice(posti.length,0,{id:'M',nome:'Manga'});
+  if(!corsie.some(c=>c.id===attiva))attiva=corsie.length?corsie[0].id:null;
+  $('#schede').innerHTML=corsie.map(c=>`<button type="button" class="scheda${c.id===attiva?' attiva':''}" data-b="${c.id}" style="--c:${colore(c.id)}">${esc(c.nome)}<small>${conta(c.id)}</small></button>`).join('');
+  let h='';
+  for(const p of(sha?posti:[])){
+    const L=libri.filter(x=>x.dove===p.id);let n=0;
+    const cards=L.map(x=>card(x,x.stato==='in lettura'?'':++n,true)).join('');
+    h+=`<section class="lane${p.id===attiva?' attiva':''}" data-b="${p.id}" style="--c:${colore(p.id)}"><h2>${esc(p.nome)} <small>${conta(p.id)}</small></h2>`+
+      (n>MAX_PROSSIMI?`<p class="troppi">Più di ${MAX_PROSSIMI} prossimi: rimandane qualcuno in riserva.</p>`:'')+
+      `<div class="list" data-dest="${p.id}">${cards||'<p class="vuoto">Nessun libro: pescane uno dalla riserva.</p>'}</div><button class="add" type="button" data-b="${p.id}">+ Aggiungi un libro</button></section>`;
+  }
+  if(sha){
+    h+=`<section class="lane${attiva==='M'?' attiva':''}" data-b="M" style="--c:${colore('M')}"><h2>Manga <small>${conta('M')}</small></h2>`+
+      (manga.length>MAX_MANGA?`<p class="troppi">Più di ${MAX_MANGA} manga: togline qualcuno.</p>`:'')+
+      `<div class="mlist">${manga.map(rigaManga).join('')||'<p class="vuoto">Nessun manga: aggiungi quelli che stai leggendo.</p>'}</div><button class="add" type="button" data-b="M">+ Aggiungi un manga</button></section>`;
+    const gruppi=ordineGeneri().map(g=>{
+      const L=libri.filter(x=>x.dove==='R'&&x.genere===g);
+      return `<details class="gruppo" data-g="${esc(g)}"${aperti.has(g)?' open':''}><summary><span>${esc(g||'Senza genere')}</span><small>${L.length}</small></summary><div class="list" data-dest="R" data-g="${esc(g)}">${L.map(x=>card(x,'',false)).join('')}</div></details>`;
+    }).join('');
+    h+=`<section class="lane${attiva==='R'?' attiva':''}" data-b="R" style="--c:${colore('R')}"><h2>Riserva <small>${conta('R')}</small></h2><div class="gruppi">${gruppi||'<p class="vuoto">La riserva è vuota.</p>'}</div><div class="list drop" data-dest="R" data-g="" hidden></div><button class="add" type="button" data-b="R">+ Aggiungi alla riserva</button></section>`;
+  }
+  $('#binari').innerHTML=h;$('#binari').style.setProperty('--n',Math.max(1,posti.length));
+  const X=libri.filter(x=>x.dove==='X').reverse();
+  const le=$('#letti');le.hidden=!sha||!X.length;le.querySelector('summary').textContent='Letti ('+X.length+')';
+  le.querySelector('.list').innerHTML=X.map(x=>card(x,'',true)).join('');
+  $('#generi').innerHTML=[...new Set([...GENERI,...libri.map(x=>x.genere).filter(Boolean)])].map(g=>`<option value="${esc(g)}">`).join('');
+  const inl=libri.filter(x=>x.stato==='in lettura'&&x.dove!=='R').map(nome);
+  $('#ora').textContent=inl.length?'Sul comodino: '+inl.join(' · '):'';
+}
+function mostra(b){
+  attiva=b;try{localStorage.setItem(SCHEDA,b)}catch(e){}
+  for(const el of document.querySelectorAll('.scheda,.lane'))el.classList.toggle('attiva',el.dataset.b===b);
+}
+document.addEventListener('toggle',e=>{const g=e.target;if(g.classList&&g.classList.contains('gruppo')){if(g.open)aperti.add(g.dataset.g);else aperti.delete(g.dataset.g)}},true);
+function change(n,msg){
+  if(bloccato||!sha)return;
+  storia.push({tipo:'piano',libri,ml:manga.map(m=>({file:m.file,titolo:m.titolo}))});if(storia.length>40)storia.shift();
+  libri=n;render();programma(msg);toast(msg.charAt(0).toUpperCase()+msg.slice(1)+'.');
+}
+function toast(msg){
+  const t=$('#toast');t.querySelector('span').textContent=msg;t.classList.add('on');
+  clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),6000);
+}
+$('#b-undo').addEventListener('click',()=>{
+  if(!storia.length||bloccato)return;const e=storia.pop();
+  if(e.tipo==='letti'){const m=manga.find(x=>x.file===e.file);if(m&&m.testo&&impostaCampo(m,e.campo,e.prima)){render();programmaManga(m,'annullato l\'ultimo segno')}}
+  else{libri=e.libri;usaLista(e.ml);render();programma('annullata l\'ultima modifica')}
+  $('#toast').classList.remove('on');
+});
+
+/* trascinamento */
+document.addEventListener('pointerdown',e=>{
+  const g=e.target.closest('.grip');if(!g||drag||bloccato||!sha)return;
+  e.preventDefault();
+  const c=g.closest('.card'),r=c.getBoundingClientRect(),gh=c.cloneNode(true);
+  gh.classList.add('ghost');gh.removeAttribute('data-id');
+  gh.style.cssText=`width:${r.width}px;left:${r.left}px;top:${r.top}px`;
+  gh.style.setProperty('--c',getComputedStyle(c).getPropertyValue('--c'));
+  const ph=document.createElement('div');ph.className='ph';ph.style.height=r.height+'px';
+  c.after(ph);document.body.appendChild(gh);c.classList.add('dragging');document.body.classList.add('drag');
+  drag={c,gh,ph,dx:e.clientX-r.left,dy:e.clientY-r.top,id:e.pointerId,x:e.clientX,y:e.clientY,sopra:null};
+  try{g.setPointerCapture(e.pointerId)}catch(err){}
+  requestAnimationFrame(tick);
+});
+function sopra(t){
+  if(drag.sopra===t)return;
+  if(drag.sopra)drag.sopra.classList.remove('sopra');
+  clearTimeout(timerScheda);drag.sopra=t;
+  if(!t)return;
+  t.classList.add('sopra');
+  if(t.classList.contains('scheda')){
+    const b=t.dataset.b;if(b==='M')return;
+    const lst=b==='R'?$('.lane[data-b="R"] .list.drop'):$(`.lane[data-b="${b}"] .list`);
+    if(lst)lst.appendChild(drag.ph);
+    timerScheda=setTimeout(()=>{if(drag&&drag.sopra===t)mostra(b)},450);
+  }else{
+    t.querySelector('.list').appendChild(drag.ph);
+    timerScheda=setTimeout(()=>{if(drag&&drag.sopra===t){t.open=true}},450);
+  }
+}
+function place(){
+  const{gh,ph,dx,dy,x,y}=drag;
+  gh.style.left=(x-dx)+'px';gh.style.top=(y-dy)+'px';
+  const el=document.elementFromPoint(x,y);
+  const t=el&&(el.closest('.scheda')||(el.closest('.gruppo>summary')&&el.closest('.gruppo')));
+  sopra(t||null);if(t)return;
+  let lst=el&&el.closest('.list[data-dest]');
+  if(!lst){const lane=el&&el.closest('.lane');if(lane&&lane.dataset.b!=='R')lst=lane.querySelector('.list')}
+  if(!lst||lst.dataset.dest==='X'||lst.classList.contains('drop'))return;
+  let before=null;
+  for(const o of lst.querySelectorAll(':scope>.card:not(.dragging)')){const r=o.getBoundingClientRect();if(y<r.top+r.height/2){before=o;break}}
+  if(before){if(ph.nextElementSibling!==before)lst.insertBefore(ph,before)}
+  else if(ph.parentNode!==lst||lst.lastElementChild!==ph)lst.appendChild(ph);
+}
+function tick(){
+  if(!drag)return;
+  const h=innerHeight,y=drag.y,alto=stretto()?$('#schede').getBoundingClientRect().bottom+10:0;let v=0;
+  if(y<70&&y>alto)v=-(70-y)/4;else if(y>h-70)v=(y-(h-70))/4;
+  if(v){scrollBy(0,v);place()}
+  requestAnimationFrame(tick);
+}
+document.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;drag.x=e.clientX;drag.y=e.clientY;place()});
+function fine(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  const{c,gh,ph,sopra:s}=drag,mio=c.dataset.id;
+  const byId=new Map(libri.map(x=>[x.id,x])),n=[];
+  for(const lst of document.querySelectorAll('.list[data-dest]')){
+    const dest=lst.dataset.dest,g=lst.dataset.g;
+    let ids=[...lst.children].map(el=>el===ph?mio:(el.classList.contains('card')&&el!==c?el.dataset.id:null)).filter(Boolean);
+    if(dest==='X')ids=ids.reverse();
+    for(const id of ids){const x=byId.get(id);if(!x)continue;const nx={...x,dove:dest};if(id===mio&&dest==='R'&&g)nx.genere=g;n.push(nx)}
+  }
+  if(s)s.classList.remove('sopra');clearTimeout(timerScheda);
+  gh.remove();ph.remove();c.classList.remove('dragging');document.body.classList.remove('drag');drag=null;
+  justDragged=true;setTimeout(()=>{justDragged=false},300);
+  if(n.length!==libri.length||JSON.stringify(n)===JSON.stringify(libri)){render();return}
+  const x=byId.get(mio),nx=n.find(y=>y.id===mio);
+  change(n,'spostato «'+nome(x)+'»'+(nx.dove!==x.dove?' in '+nomeDove(nx.dove):''));
+}
+document.addEventListener('pointerup',fine);
+document.addEventListener('pointercancel',fine);
+
+/* scheda di modifica */
+const F=k=>$('#f-'+k);
+function apri(id,b){
+  if(bloccato||!sha)return;
+  const x=id?libri.find(y=>y.id===id):null;if(id&&!x)return;
+  const v=x||norm({},b);
+  editId=x?x.id:null;
+  $('#ed-h').textContent=x?'Modifica libro':'Nuovo libro: '+nomeDove(v.dove);
+  F('dove').innerHTML=[...luoghi(),{id:'X',nome:'Letti'}].map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('');
+  for(const k of CAMPI)F(k).value=v[k];
+  F('dove').value=v.dove;F('stato').value=v.stato;F('ce').value=v.ceLho;
+  $('#b-ex').hidden=!x||x.dove==='X';const del=$('#b-del');del.textContent='Elimina';delete del.dataset.ok;
+  $('#ov').classList.add('on');
+  if(matchMedia('(pointer:fine)').matches)F('titolo').focus({preventScroll:true});
+}
+function chiudi(){$('#ov').classList.remove('on');editId=null}
+$('#ed').addEventListener('submit',e=>{
+  e.preventDefault();
+  const v={dove:F('dove').value,stato:F('stato').value,ceLho:F('ce').value};
+  for(const k of CAMPI)v[k]=F(k).value.trim();
+  if(!v.titolo){F('titolo').focus();return}
+  if(finito(v.stato)){v.dove='X';if(!v.fine)v.fine=oggi()}
+  else if(v.dove==='X')v.dove='R';
+  const n=libri.map(x=>({...x}));
+  if(editId){
+    const i=n.findIndex(x=>x.id===editId);if(i<0){chiudi();return}
+    const old=n[i],nu=norm({...old,...v},v.dove);
+    if(old.dove!==nu.dove){n.splice(i,1);n.push(nu)}else n[i]=nu;
+    chiudi();change(n,(nu.dove==='X'&&old.dove!=='X'?'finito':'modificato')+' «'+nome(nu)+'»');
+  }else{const nu=norm(v,v.dove);n.push(nu);chiudi();change(n,'aggiunto «'+nome(nu)+'»')}
+});
+function sposta(d){
+  const i=libri.findIndex(x=>x.id===editId);if(i<0)return;
+  const x=libri[i],stesso=y=>y.dove===x.dove&&(x.dove!=='R'||y.genere===x.genere);let j=i+d;
+  while(j>=0&&j<libri.length&&!stesso(libri[j]))j+=d;
+  if(j<0||j>=libri.length){toast(d<0?'È già il primo.':'È già l\'ultimo.');return}
+  const n=libri.map(y=>({...y}));[n[i],n[j]]=[n[j],n[i]];
+  chiudi();change(n,'spostato «'+nome(x)+'» '+(d<0?'su':'giù'));
+}
+$('#b-su').addEventListener('click',()=>sposta(-1));
+$('#b-giu').addEventListener('click',()=>sposta(1));
+$('#b-del').addEventListener('click',()=>{
+  const b=$('#b-del');if(!b.dataset.ok){b.dataset.ok='1';b.textContent='Conferma: elimina';return}
+  const x=libri.find(y=>y.id===editId),n=libri.filter(y=>y.id!==editId).map(y=>({...y}));chiudi();change(n,'eliminato «'+nome(x)+'»');
+});
+$('#b-chiudi').addEventListener('click',chiudi);
+$('#ov').addEventListener('click',e=>{if(e.target===$('#ov'))chiudi()});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&isOpen())chiudi();
+  else if(e.key==='Enter'&&e.target.classList&&e.target.classList.contains('card'))apri(e.target.dataset.id);
+});
+document.addEventListener('click',e=>{
+  if(justDragged||e.target.closest('.grip'))return;
+  const s=e.target.closest('.scheda');if(s){mostra(s.dataset.b);scrollTo({top:0});return}
+  const c=e.target.closest('.list .card');if(c){apri(c.dataset.id);return}
+  const r=e.target.closest('.manga');
+  if(r&&e.target.closest('.piu')){piuUno(r.dataset.file);return}
+  if(r&&e.target.closest('.togli')){const m=manga.find(x=>x.file===r.dataset.file);if(m&&!m.daSalvare&&!m.salvando)cambiaLista(manga.filter(x=>x!==m).map(x=>({file:x.file,titolo:x.titolo})),'tolto il manga «'+titoloM(m)+'»');return}
+  const a=e.target.closest('.add');if(a){if(a.dataset.b==='M'){if(sha&&!bloccato)apriScelta()}else apri(null,a.dataset.b)}
+});
+
+/* chiave, ricarica, uscita */
+$('#b-collega').addEventListener('click',async()=>{
+  const t=$('#token').value.trim();if(!t){$('#collega-err').textContent='Incolla prima la chiave.';return}
+  token=t;$('#collega-err').textContent='Controllo la chiave…';
+  if(await carica(false)){try{localStorage.setItem(CHIAVE,t)}catch(e){}$('#token').value=''}
+  else{$('#collega-err').textContent=$('#stato').textContent;token=null}
+});
+$('#b-scollega').addEventListener('click',()=>{
+  try{localStorage.removeItem(CHIAVE)}catch(e){}
+  token=null;sha=null;libri=[];posti=[];manga=[];render();mostraCollega('Questo browser non è più collegato.');setStato('');
+});
+$('#b-ricarica').addEventListener('click',()=>{
+  if(daSalvare||salvando||mangaInSospeso()){setStato('Aspetta che finisca il salvataggio, poi ricarica.');return}
+  carica(false);for(const m of manga){m.stato='carico';caricaManga(m)}
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){if(daSalvare)salva(true);for(const m of manga)if(m.daSalvare)salvaManga(m,true)}
+  else if(token&&sha&&!daSalvare&&!salvando&&!drag&&!isOpen()&&!mangaInSospeso()){carica(true);for(const m of manga){m.stato='carico';caricaManga(m)}}
+});
+window.addEventListener('beforeunload',e=>{if(daSalvare||salvando||mangaInSospeso()){e.preventDefault();e.returnValue=''}});
+
+if(!window.jsyaml){setStato('Non riesco a caricare un componente della pagina (js-yaml): controlla la connessione e ricarica.',true)}
+else{try{token=localStorage.getItem(CHIAVE);attiva=localStorage.getItem(SCHEDA)}catch(e){}render();if(token)setStato('Carico il piano…');carica(false)}
+}
+</script>
+</body>
+</html>
